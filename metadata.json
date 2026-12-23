@@ -1,0 +1,8 @@
+{
+  "name": "Remix My Wealth",
+  "description": "Personal wealth management app for INR net worth, budgets with carry-forward, bank statement imports, and portfolio XIRR.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

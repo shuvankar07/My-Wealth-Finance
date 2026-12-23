@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-mywealth-359cae9b-051d-487f-91dd-f213caf94bd4</string>
+    <string name="recaptcha_site_key" translatable="false">6LflMk8uAAAAADILU1UFPyzvBV8Rnu3f99p3WpLK</string>
+</resources>

@@ -1,0 +1,414 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile, theme preference, privacy mask toggle, and app lock settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Display name shown in profile and greeting." },
+        "email": { "type": "string", "description": "User email from Google Sign-In." },
+        "hideAmounts": { "type": "boolean", "description": "Masks INR currency values across the UI." },
+        "appLockEnabled": { "type": "boolean", "description": "Requires PIN or biometric unlock on resume." },
+        "biometricEnabled": { "type": "boolean", "description": "Allows Android biometric prompt to unlock." },
+        "pinHash": { "type": "string", "description": "SHA-256 hex digest of salted 4-digit PIN." },
+        "pinSalt": { "type": "string", "description": "Per-user random hex salt for PIN hash." },
+        "darkMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "hideAmounts", "appLockEnabled", "biometricEnabled", "darkMode", "createdAt", "updatedAt"]
+    },
+    "Account": {
+      "title": "Account",
+      "description": "Bank, cash, savings, wallet, credit card, or loan account with balance stored in signed integer paise.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "type": { "type": "string", "enum": ["BANK", "CASH", "SAVINGS", "WALLET", "CREDIT_CARD", "LOAN"] },
+        "institution": { "type": "string" },
+        "accountLast4": { "type": "string" },
+        "balancePaise": { "type": "integer" },
+        "liability": { "type": "boolean" },
+        "colorKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "type", "institution", "accountLast4", "balancePaise", "liability", "colorKey", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Income, expense, or transfer category.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "kind": { "type": "string", "enum": ["INCOME", "EXPENSE", "TRANSFER"] },
+        "iconKey": { "type": "string" },
+        "colorHex": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "kind", "iconKey", "colorHex", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Single income/expense entry or one leg of an atomic internal transfer pair.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "txnDate": { "type": "string", "description": "ISO date YYYY-MM-DD" },
+        "monthKey": { "type": "string", "description": "YYYY-MM" },
+        "type": { "type": "string", "enum": ["INCOME", "EXPENSE", "TRANSFER"] },
+        "amountPaise": { "type": "integer", "description": "Positive magnitude in paise." },
+        "accountId": { "type": "string" },
+        "accountName": { "type": "string" },
+        "toAccountId": { "type": "string" },
+        "toAccountName": { "type": "string" },
+        "transferGroupId": { "type": "string" },
+        "transferSide": { "type": "string", "enum": ["DEBIT", "CREDIT"] },
+        "categoryId": { "type": "string" },
+        "categoryName": { "type": "string" },
+        "merchant": { "type": "string" },
+        "note": { "type": "string" },
+        "utrRrn": { "type": "string" },
+        "importBatchId": { "type": "string" },
+        "dedupHash": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "txnDate", "monthKey", "type", "amountPaise", "accountId", "accountName", "categoryId", "categoryName", "merchant", "note", "createdAt", "updatedAt"]
+    },
+    "Budget": {
+      "title": "Budget",
+      "description": "Monthly category budget supporting recurrence and carry-forward balances.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "categoryName": { "type": "string" },
+        "baseLimitPaise": { "type": "integer" },
+        "carryForwardPaise": { "type": "integer" },
+        "recurring": { "type": "boolean" },
+        "carryForwardEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "monthKey", "categoryId", "categoryName", "baseLimitPaise", "carryForwardPaise", "recurring", "carryForwardEnabled", "createdAt", "updatedAt"]
+    },
+    "MonthlyArchive": {
+      "title": "MonthlyArchive",
+      "description": "Immutable monthly financial snapshot written during budget rollover.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "monthKey": { "type": "string" },
+        "incomePaise": { "type": "integer" },
+        "expensePaise": { "type": "integer" },
+        "netSavingsPaise": { "type": "integer" },
+        "savingsRatePct": { "type": "number" },
+        "netWorthPaise": { "type": "integer" },
+        "totalBudgetedPaise": { "type": "integer" },
+        "totalSpentPaise": { "type": "integer" },
+        "totalCarryForwardNextPaise": { "type": "integer" },
+        "budgetCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "monthKey", "incomePaise", "expensePaise", "netSavingsPaise", "savingsRatePct", "netWorthPaise", "totalBudgetedPaise", "totalSpentPaise", "totalCarryForwardNextPaise", "budgetCount", "createdAt"]
+    },
+    "Reminder": {
+      "title": "Reminder",
+      "description": "Upcoming bill, SIP, FD maturity, EMI, or tax reminder.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "kind": { "type": "string", "enum": ["BILL", "SIP", "FD_MATURITY", "EMI", "TAX", "OTHER"] },
+        "amountPaise": { "type": "integer" },
+        "dueDate": { "type": "string" },
+        "paid": { "type": "boolean" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "kind", "amountPaise", "dueDate", "paid", "note", "createdAt", "updatedAt"]
+    },
+    "Holding": {
+      "title": "Holding",
+      "description": "Portfolio investment holding across Stock, Mutual Fund, FD, PPF, or Gold.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "assetClass": { "type": "string", "enum": ["STOCK", "MUTUAL_FUND", "FIXED_DEPOSIT", "PPF", "GOLD"] },
+        "symbolOrIsin": { "type": "string" },
+        "name": { "type": "string" },
+        "quantity": { "type": "number" },
+        "avgCostPaise": { "type": "integer" },
+        "currentValuePaise": { "type": "integer" },
+        "maturityDate": { "type": "string" },
+        "interestRateBps": { "type": "integer" },
+        "lastValuedDate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "assetClass", "symbolOrIsin", "name", "quantity", "avgCostPaise", "currentValuePaise", "interestRateBps", "lastValuedDate", "createdAt", "updatedAt"]
+    },
+    "Cashflow": {
+      "title": "Cashflow",
+      "description": "Signed investment cashflow used for XIRR computation (outflows negative, inflows positive).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "holdingId": { "type": "string" },
+        "flowDate": { "type": "string" },
+        "flowType": { "type": "string", "enum": ["BUY", "SIP", "DEPOSIT", "SELL", "DIVIDEND", "INTEREST", "REDEMPTION", "MATURITY"] },
+        "amountPaise": { "type": "integer" },
+        "units": { "type": "number" },
+        "navOrPricePaise": { "type": "integer" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "holdingId", "flowDate", "flowType", "amountPaise", "units", "navOrPricePaise", "note", "createdAt", "updatedAt"]
+    },
+    "CategorizationRule": {
+      "title": "CategorizationRule",
+      "description": "Tier-1 user-defined categorization rule for bank statement imports.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "pattern": { "type": "string" },
+        "matchType": { "type": "string", "enum": ["EXACT", "CONTAINS", "REGEX"] },
+        "categoryId": { "type": "string" },
+        "categoryName": { "type": "string" },
+        "priority": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "pattern", "matchType", "categoryId", "categoryName", "priority", "createdAt", "updatedAt"]
+    },
+    "ImportBatch": {
+      "title": "ImportBatch",
+      "description": "Audit metadata for committed bank statement imports.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "fileName": { "type": "string" },
+        "fileFormat": { "type": "string", "enum": ["CSV", "TSV", "XLSX", "PDF"] },
+        "accountId": { "type": "string" },
+        "accountName": { "type": "string" },
+        "status": { "type": "string", "enum": ["STAGED", "COMMITTED", "FAILED"] },
+        "totalRows": { "type": "integer" },
+        "importedRows": { "type": "integer" },
+        "skippedRows": { "type": "integer" },
+        "reviewRows": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fileName", "fileFormat", "accountId", "accountName", "status", "totalRows", "importedRows", "skippedRows", "reviewRows", "createdAt", "updatedAt"]
+    },
+    "CounterpartyEntry": {
+      "title": "CounterpartyEntry",
+      "description": "Money to Receive (receivable) or Money to Pay (payable) entry with reminders and receipt reference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "direction": { "type": "string", "enum": ["RECEIVABLE", "PAYABLE"] },
+        "personName": { "type": "string" },
+        "mobileNumber": { "type": "string" },
+        "txnDate": { "type": "string" },
+        "amountPaise": { "type": "integer" },
+        "settledPaise": { "type": "integer" },
+        "purpose": { "type": "string" },
+        "expectedDueDate": { "type": "string" },
+        "customReminderDate": { "type": "string" },
+        "autoRemind3Days": { "type": "boolean" },
+        "autoRemindOnDue": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["PENDING", "PARTIALLY_SETTLED", "SETTLED", "OVERDUE"] },
+        "receiptUri": { "type": "string" },
+        "receiptName": { "type": "string" },
+        "linkedAccountId": { "type": "string" },
+        "ledgerSynced": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "direction", "personName", "txnDate", "amountPaise", "settledPaise", "purpose", "expectedDueDate", "autoRemind3Days", "autoRemindOnDue", "status", "ledgerSynced", "createdAt", "updatedAt"]
+    },
+    "Settlement": {
+      "title": "Settlement",
+      "description": "Full or partial payment history record linked to a CounterpartyEntry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "entryId": { "type": "string" },
+        "direction": { "type": "string", "enum": ["RECEIVABLE", "PAYABLE"] },
+        "personName": { "type": "string" },
+        "amountPaise": { "type": "integer" },
+        "paymentDate": { "type": "string" },
+        "accountId": { "type": "string" },
+        "accountName": { "type": "string" },
+        "note": { "type": "string" },
+        "receiptUri": { "type": "string" },
+        "receiptName": { "type": "string" },
+        "ledgerTxnId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "entryId", "direction", "personName", "amountPaise", "paymentDate", "note", "createdAt"]
+    },
+    "LoanItem": {
+      "title": "LoanItem",
+      "description": "EMI and loan tracker entry with principal, interest rate, tenure, paid balance, and next due date.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "loanName": { "type": "string" },
+        "lender": { "type": "string" },
+        "principalPaise": { "type": "integer" },
+        "interestRateBps": { "type": "integer" },
+        "emiAmountPaise": { "type": "integer" },
+        "tenureMonths": { "type": "integer" },
+        "paidPaise": { "type": "integer" },
+        "paidInstallments": { "type": "integer" },
+        "nextDueDate": { "type": "string" },
+        "autoRemind3Days": { "type": "boolean" },
+        "linkedAccountId": { "type": "string" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "loanName", "lender", "principalPaise", "interestRateBps", "emiAmountPaise", "tenureMonths", "paidPaise", "paidInstallments", "nextDueDate", "autoRemind3Days", "note", "createdAt", "updatedAt"]
+    },
+    "IncomeSource": {
+      "title": "IncomeSource",
+      "description": "Recurring or one-time income source such as salary, business, commission, interest, or rental income.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "sourceName": { "type": "string" },
+        "sourceType": { "type": "string" },
+        "amountPaise": { "type": "integer" },
+        "frequency": { "type": "string", "enum": ["ONE_TIME", "WEEKLY", "MONTHLY", "QUARTERLY", "YEARLY"] },
+        "accountId": { "type": "string" },
+        "accountName": { "type": "string" },
+        "nextDate": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "sourceName", "sourceType", "amountPaise", "frequency", "notes", "createdAt", "updatedAt"]
+    },
+    "SubscriptionItem": {
+      "title": "SubscriptionItem",
+      "description": "Subscription or telecom/utility recharge tracker with billing, renewal/expiry dates, and status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "serviceName": { "type": "string" },
+        "category": { "type": "string" },
+        "amountPaise": { "type": "integer" },
+        "billingDate": { "type": "string" },
+        "renewalDate": { "type": "string" },
+        "frequency": { "type": "string", "enum": ["DAYS_28", "MONTHLY", "DAYS_84", "QUARTERLY", "YEARLY", "ONE_TIME"] },
+        "accountId": { "type": "string" },
+        "accountName": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "PAUSED", "EXPIRED", "CANCELLED"] },
+        "autoRemind3Days": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "serviceName", "category", "amountPaise", "billingDate", "renewalDate", "frequency", "status", "autoRemind3Days", "notes", "createdAt", "updatedAt"]
+    },
+    "CommitmentPayment": {
+      "title": "CommitmentPayment",
+      "description": "Immutable payment history record for Loan EMIs, Income Sources, and Subscriptions/Recharges.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "kind": { "type": "string", "enum": ["LOAN_EMI", "INCOME_SOURCE", "SUBSCRIPTION"] },
+        "itemId": { "type": "string" },
+        "title": { "type": "string" },
+        "amountPaise": { "type": "integer" },
+        "paymentDate": { "type": "string" },
+        "accountId": { "type": "string" },
+        "accountName": { "type": "string" },
+        "ledgerTxnId": { "type": "string" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "kind", "itemId", "title", "amountPaise", "paymentDate", "note", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Owner-only user profile and security preferences."
+    },
+    "/users/{userId}/accounts/{accountId}": {
+      "schema": { "$ref": "Account" },
+      "description": "User financial accounts and liabilities."
+    },
+    "/users/{userId}/categories/{categoryId}": {
+      "schema": { "$ref": "Category" },
+      "description": "User transaction categories."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "Transaction" },
+      "description": "User transaction ledger and linked transfer pairs."
+    },
+    "/users/{userId}/budgets/{budgetId}": {
+      "schema": { "$ref": "Budget" },
+      "description": "Monthly recurring and carry-forward budgets."
+    },
+    "/users/{userId}/monthlyArchives/{archiveId}": {
+      "schema": { "$ref": "MonthlyArchive" },
+      "description": "Immutable monthly archive snapshots written on rollover."
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": { "$ref": "Reminder" },
+      "description": "Bills, SIPs, EMIs, and FD maturity reminders."
+    },
+    "/users/{userId}/holdings/{holdingId}": {
+      "schema": { "$ref": "Holding" },
+      "description": "Investment holdings across asset classes."
+    },
+    "/users/{userId}/cashflows/{cashflowId}": {
+      "schema": { "$ref": "Cashflow" },
+      "description": "Signed investment cashflows for XIRR computation."
+    },
+    "/users/{userId}/rules/{ruleId}": {
+      "schema": { "$ref": "CategorizationRule" },
+      "description": "Tier-1 user-defined auto-categorization rules."
+    },
+    "/users/{userId}/importBatches/{batchId}": {
+      "schema": { "$ref": "ImportBatch" },
+      "description": "Committed bank statement import batch history."
+    },
+    "/users/{userId}/counterpartyEntries/{entryId}": {
+      "schema": { "$ref": "CounterpartyEntry" },
+      "description": "Money to Receive and Money to Pay entries with reminders and receipts."
+    },
+    "/users/{userId}/settlements/{settlementId}": {
+      "schema": { "$ref": "Settlement" },
+      "description": "Full and partial settlement history for receivables and payables."
+    },
+    "/users/{userId}/loans/{loanId}": {
+      "schema": { "$ref": "LoanItem" },
+      "description": "Loan and EMI tracker records."
+    },
+    "/users/{userId}/incomeSources/{sourceId}": {
+      "schema": { "$ref": "IncomeSource" },
+      "description": "Custom recurring or one-time income sources."
+    },
+    "/users/{userId}/subscriptions/{subId}": {
+      "schema": { "$ref": "SubscriptionItem" },
+      "description": "Subscriptions and recharge plans with renewal/expiry dates."
+    },
+    "/users/{userId}/commitmentPayments/{paymentId}": {
+      "schema": { "$ref": "CommitmentPayment" },
+      "description": "Immutable payment history for EMIs, income sources, and subscriptions."
+    }
+  }
+}
