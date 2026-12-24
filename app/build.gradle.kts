@@ -1,7 +1,7 @@
 // Offline on-device build configuration (Room + KSP)
 
 plugins {
-  alias(libs.plugins.android.application
+  alias(libs.plugins.android.application)
   id("com.google.gms.google-services")
   alias(ibs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
