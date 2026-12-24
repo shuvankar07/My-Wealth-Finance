@@ -2,7 +2,7 @@
 
 plugins {
   alias(libs.plugins.android.application
-  com.google.gms.google-services)
+  id("com.google.gms.google-services)
   alias(ibs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
   // alias(libs.plugins.google.services)
