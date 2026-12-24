@@ -38,6 +38,7 @@ android {
       storePassword = "android"
       keyAlias = "androiddebugkey"
       keyPassword = "android"
+      implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
     }
   }
 
