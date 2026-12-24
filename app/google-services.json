@@ -12,7 +12,12 @@
           "package_name": "com.aistudio.applet.cqxisf"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "1025226855198-br7usvk8gd1b0264jun806al63ganaae.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCJIj0W6GS-VqvQ8BnH-Sga-DGywoFWB20"
@@ -20,7 +25,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1025226855198-br7usvk8gd1b0264jun806al63ganaae.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
