@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1025226855198",
+    "project_id": "my-wealth-tracker-28229",
+    "storage_bucket": "my-wealth-tracker-28229.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1025226855198:android:37fac3e54c4267ce44af0f",
+        "android_client_info": {
+          "package_name": "com.aistudio.applet.cqxisf"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCJIj0W6GS-VqvQ8BnH-Sga-DGywoFWB20"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
