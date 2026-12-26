@@ -1,0 +1,306 @@
+
+package com.example.data.repository
+
+import android.content.Context
+import android.database.Cursor
+import android.util.Base64
+import com.example.data.local.AppDatabase
+import com.example.data.local.LOCAL_VAULT_USER_ID
+import com.google.android.gms.tasks.Task
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.util.UUID
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+class CloudBackupRepository(context: Context) {
+
+    private val db =
+        AppDatabase.getInstance(context.applicationContext)
+
+    private val auth = FirebaseAuth.getInstance()
+    private val cloud = FirebaseFirestore.getInstance()
+
+    private val prefs =
+        context.applicationContext.getSharedPreferences(
+            "cloud_vault_owner",
+            Context.MODE_PRIVATE
+        )
+
+    companion object {
+        private val lock = Mutex()
+    }
+
+    private val tables = listOf(
+        "user_profiles",
+        "accounts",
+        "categories",
+        "import_batches",
+        "transactions",
+        "budgets",
+        "monthly_archives",
+        "reminders",
+        "holdings",
+        "cashflows",
+        "categorization_rules",
+        "counterparty_entries",
+        "settlements",
+        "loans",
+        "income_sources",
+        "subscriptions",
+        "commitment_payments"
+    )
+
+    private suspend fun <T> Task<T>.awaitResult(): T =
+        suspendCancellableCoroutine { c ->
+            addOnSuccessListener {
+                if (c.isActive) c.resume(it)
+            }
+            addOnFailureListener {
+                if (c.isActive) c.resumeWithException(it)
+            }
+            addOnCanceledListener {
+                c.cancel()
+            }
+        }
+
+    private fun uid(): String {
+        val user = auth.currentUser
+            ?: error("Sign in first")
+
+        require(!user.isAnonymous) {
+            "Permanent account required"
+        }
+
+        return user.uid
+    }
+
+    private fun verifyOwner(id: String) {
+        require(
+            uid() == id &&
+            prefs.getString("owner_uid", null) == id
+        ) {
+            "Confirm local vault ownership first"
+        }
+    }
+
+    // Call only after explicit confirmation
+    // of the displayed signed-in account.
+
+    suspend fun confirmVaultOwner(
+        expectedUid: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        lock.withLock {
+            runCatching {
+                require(uid() == expectedUid)
+
+                val old =
+                    prefs.getString("owner_uid", null)
+
+                require(
+                    old == null || old == expectedUid
+                ) {
+                    "Vault belongs to another account"
+                }
+
+                check(
+                    prefs.edit()
+                        .putString("owner_uid", expectedUid)
+                        .commit()
+                )
+            }
+        }
+    }
+
+    private fun root(id: String) =
+        cloud.collection("users")
+            .document(id)
+            .collection("backups")
+
+    private fun hash(bytes: ByteArray) =
+        MessageDigest.getInstance("SHA-256")
+            .digest(bytes)
+            .joinToString("") {
+                "%02x".format(it.toInt() and 255)
+            }
+
+    suspend fun backupToCloud(): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                try {
+                    val id = uid()
+                    verifyOwner(id)
+
+                    val sql =
+                        db.openHelper.writableDatabase
+
+                    val data = JSONObject()
+
+                    sql.beginTransaction()
+
+                    try {
+                        for (table in tables) {
+                            val rows = JSONArray()
+
+                            sql.query(
+                                "SELECT * FROM `$table` WHERE userId = ?",
+                                arrayOf<Any>(LOCAL_VAULT_USER_ID)
+                            ).use { cursor ->
+
+                                while (cursor.moveToNext()) {
+                                    val row = JSONObject()
+
+                                    for (
+                                        i in 0 until cursor.columnCount
+                                    ) {
+                                        val value: Any =
+                                            when (cursor.getType(i)) {
+                                                Cursor.FIELD_TYPE_NULL ->
+                                                    JSONObject.NULL
+
+                                                Cursor.FIELD_TYPE_INTEGER ->
+                                                    cursor.getLong(i)
+
+                                                Cursor.FIELD_TYPE_FLOAT ->
+                                                    cursor.getDouble(i)
+
+                                                Cursor.FIELD_TYPE_STRING ->
+                                                    cursor.getString(i)
+
+                                                else ->
+                                                    error(
+                                                        "Unsupported column type in $table"
+                                                    )
+                                            }
+
+                                        row.put(
+                                            cursor.getColumnName(i),
+                                            value
+                                        )
+                                    }
+
+                                    rows.put(row)
+                                }
+                            }
+
+                            data.put(table, rows)
+                        }
+
+                        sql.setTransactionSuccessful()
+
+                    } finally {
+                        sql.endTransaction()
+                    }
+
+                    val bytes = JSONObject()
+                        .put("ownerUid", id)
+                        .put("tables", data)
+                        .toString()
+                        .toByteArray(Charsets.UTF_8)
+
+                    val chunks = Base64.encodeToString(
+                        bytes,
+                        Base64.NO_WRAP
+                    ).chunked(400000)
+
+                    require(chunks.size in 1..100) {
+                        "Backup too large"
+                    }
+
+                    val backupId =
+                        UUID.randomUUID().toString()
+
+                    val backup =
+                        root(id).document(backupId)
+
+                    for ((index, chunk) in chunks.withIndex()) {
+
+                        verifyOwner(id)
+
+                        backup.collection("chunks")
+                            .document(index.toString())
+                            .set(mapOf("data" to chunk))
+                            .awaitResult()
+                    }
+
+                    verifyOwner(id)
+
+                    val batch = cloud.batch()
+
+                    batch.set(
+                        backup,
+                        mapOf(
+                            "ownerUid" to id,
+                            "schemaVersion" to 2L,
+                            "databaseVersion" to sql.version,
+                            "chunkCount" to chunks.size,
+                            "checksum" to hash(bytes),
+                            "createdAtMillis" to
+                                System.currentTimeMillis()
+                        )
+                    )
+
+                    batch.set(
+                        root(id).document("latest"),
+                        mapOf("backupId" to backupId)
+                    )
+
+                    batch.commit().awaitResult()
+
+                    Result.success(Unit)
+
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+            }
+        }
+
+    suspend fun restoreFromCloud(): Result<Unit> =
+        Result.failure(
+            IllegalStateException(
+                "Restore disabled until migration and recovery tests pass"
+            )
+        )
+
+    suspend fun hasCloudBackup(): Boolean =
+        withContext(Dispatchers.IO) {
+            val id = uid()
+
+            root(id)
+                .document("latest")
+                .get(Source.SERVER)
+                .awaitResult()
+                .exists()
+        }
+
+    suspend fun getLastBackupTime(): Long? =
+        withContext(Dispatchers.IO) {
+
+            val id = uid()
+
+            val backupId = root(id)
+                .document("latest")
+                .get(Source.SERVER)
+                .awaitResult()
+                .getString("backupId")
+
+            if (backupId == null) {
+                null
+            } else {
+                root(id)
+                    .document(backupId)
+                    .get(Source.SERVER)
+                    .awaitResult()
+                    .getLong("createdAtMillis")
+            }
+        }
+}
