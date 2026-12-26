@@ -199,7 +199,7 @@ fun MoreScreen(
                     Text("Confirm & Backup")
                 }
             },
-            var authError by remember { mutableStateOf<String?>(null) }
+           
             dismissButton = {
                 TextButton(
                     onClick = { showBackupDialog = false }
