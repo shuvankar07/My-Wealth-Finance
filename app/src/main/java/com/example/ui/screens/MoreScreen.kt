@@ -47,6 +47,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.core.InrFormatter
+import com.example.core.GoogleAuthManager
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.DisposableEffect
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.launch
 import com.example.core.SecurityHelper
 import com.example.data.model.Account
 import com.example.ui.components.SectionHeader
@@ -82,6 +87,21 @@ fun MoreScreen(
     onOpenPhase5: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val auth = remember { FirebaseAuth.getInstance() }
+    var googleUser by remember { mutableStateOf(auth.currentUser) }
+    var authBusy by remember { mutableStateOf(false) }
+    var authError by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(auth) {
+        val listener = FirebaseAuth.AuthStateListener {
+            googleUser = it.currentUser
+        }
+        auth.addAuthStateListener(listener)
+        onDispose {
+            auth.removeAuthStateListener(listener)
+        }
+    }
     val canBio = remember(context) { SecurityHelper.canUseBiometrics(context) }
     var showPinDialog by remember { mutableStateOf(false) }
     val profile = snapshot.profile
@@ -103,12 +123,66 @@ fun MoreScreen(
         item {
             Text("Accounts & Vault", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "Offline on-device vault • No sign-in or cloud sync",
+                "Offline on-device vault • Google sing-in available",
                 style = MaterialTheme.typography.bodySmall,
                 color = WealthTheme.colors.textSecondary
             )
         }
 
+        item {
+            WealthCard {
+                Text(
+                    "Google Account",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Spacer(Modifier.height(8.dp))
+
+                if (googleUser != null) {
+                    Text(googleUser?.displayName ?: "Google User")
+                    Text(googleUser?.email.orEmpty())
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            authBusy = true
+                            authError = null
+                            try {
+                                if (googleUser == null) {
+                                    GoogleAuthManager.signIn(context)
+                                } else {
+                                    GoogleAuthManager.signOut(context)
+                                }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                authError = e.localizedMessage
+                                    ?: "Authentication failed"
+                            } finally {
+                                authBusy = false
+                            }
+                        }
+                    },
+                    enabled = !authBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        when {
+                            authBusy -> "Please wait..."
+                            googleUser != null -> "Logout"
+                            else -> "Sign in with Google"
+                        }
+                    )
+                }
+
+                authError?.let {
+                    Text(
+                        it,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }  
         // Quick action to open Bank Statement Import
         item {
             WealthCard(
@@ -390,7 +464,7 @@ fun MoreScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Stored Locally on This Device", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "All accounts, transactions, budgets, loans, and holdings stay private in on-device storage with zero network access.",
+                            "Financial data is stored locally on this device. Internet access is used for Google sign-in. Cloud backup is not yet available.",
                             style = MaterialTheme.typography.bodySmall,
                             color = WealthTheme.colors.textSecondary
                         )
