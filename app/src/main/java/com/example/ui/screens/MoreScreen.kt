@@ -199,6 +199,7 @@ fun MoreScreen(
                     Text("Confirm & Backup")
                 }
             },
+            var authError by remember { mutableStateOf<String?>(null) }
             dismissButton = {
                 TextButton(
                     onClick = { showBackupDialog = false }
@@ -653,7 +654,7 @@ fun MoreScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Stored Locally on This Device", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Financial data is stored locally. Manual cloud backup is available after account confirmation. Restore is not yet available."
+                            "Financial data is stored locally. Manual cloud backup is available after account confirmation. Restore is not yet available.",
                             style = MaterialTheme.typography.bodySmall,
                             color = WealthTheme.colors.textSecondary
                         )
