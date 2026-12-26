@@ -22,12 +22,10 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            val keystorePath = System.getenv("KEYSTORE_PATH")
-                ?: "${rootDir}/my-upload-key.jks"
-            storeFile = file(keystorePath)
+               create("release") {
+            storeFile = rootProject.file("mywealth.jks")
             storePassword = System.getenv("STORE_PASSWORD")
-            keyAlias = "upload"
+            keyAlias = System.getenv("KEY_ALIAS")
             keyPassword = System.getenv("KEY_PASSWORD")
         }
 
