@@ -99,6 +99,7 @@ fun MoreScreen(
     val auth = remember { FirebaseAuth.getInstance() }
     var googleUser by remember { mutableStateOf(auth.currentUser) }
     var authBusy by remember { mutableStateOf(false) }
+    var authError by remember { mutableStateOf<String?>(null) }
         val backupRepository = remember(context) {
         CloudBackupRepository(context.applicationContext)
     }
