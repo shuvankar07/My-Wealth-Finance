@@ -19,6 +19,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import com.example.data.repository.CloudBackupRepository
+import java.text.DateFormat
+import java.util.Date
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lock
@@ -91,7 +99,115 @@ fun MoreScreen(
     val auth = remember { FirebaseAuth.getInstance() }
     var googleUser by remember { mutableStateOf(auth.currentUser) }
     var authBusy by remember { mutableStateOf(false) }
-    var authError by remember { mutableStateOf<String?>(null) }
+        val backupRepository = remember(context) {
+        CloudBackupRepository(context.applicationContext)
+    }
+
+    var backupBusy by remember { mutableStateOf(false) }
+    var backupStatus by remember(googleUser?.uid) {
+        mutableStateOf("Backup not yet verified")
+    }
+    var backupFailed by remember(googleUser?.uid) {
+        mutableStateOf(false)
+    }
+    var lastBackup by remember(googleUser?.uid) {
+        mutableStateOf<Long?>(null)
+    }
+    var showBackupDialog by remember {
+        mutableStateOf(false)
+    }
+
+    LaunchedEffect(googleUser?.uid) {
+        if (googleUser?.isAnonymous == false) {
+            try {
+                lastBackup = backupRepository.getLastBackupTime()
+                backupStatus = if (lastBackup != null) {
+                    "Previous backup found"
+                } else {
+                    "No cloud backup found"
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                backupStatus = "Unable to verify backup"
+                backupFailed = true
+            }
+        }
+    }
+
+    if (showBackupDialog) {
+        val selectedUser = googleUser
+
+        AlertDialog(
+            onDismissRequest = {
+                showBackupDialog = false
+            },
+            title = {
+                Text("Confirm Cloud Backup")
+            },
+            text = {
+                Text(
+                    "Confirm that this local vault belongs to you " +
+                    "and upload its financial records to:\n\n" +
+                    (selectedUser?.email ?: selectedUser?.uid.orEmpty()) +
+                    "\n\nRestore is not yet available. " +
+                    "Do not uninstall the app."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = selectedUser?.isAnonymous == false &&
+                        !backupBusy && !authBusy,
+                    onClick = {
+                        showBackupDialog = false
+                        val expectedUid = selectedUser?.uid
+                        if (expectedUid != null) {
+                            backupBusy = true
+                            scope.launch {
+                                backupStatus = "Backup in progress..."
+                                backupFailed = false
+
+                                try {
+                                    backupRepository
+                                        .confirmVaultOwner(expectedUid)
+                                        .getOrThrow()
+
+                                    backupRepository
+                                        .backupToCloud()
+                                        .getOrThrow()
+
+                                    check(auth.currentUser?.uid == expectedUid)
+
+                                    lastBackup =
+                                        backupRepository.getLastBackupTime()
+
+                                    backupStatus = "Backup Successful"
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    backupFailed = true
+                                    backupStatus =
+                                        "Backup Unsuccessful: " +
+                                        (e.localizedMessage ?: "Unknown error")
+                                } finally {
+                                    backupBusy = false
+                                }
+                            }
+                        }
+                    }
+                ) {
+                    Text("Confirm & Backup")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showBackupDialog = false }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     DisposableEffect(auth) {
         val listener = FirebaseAuth.AuthStateListener {
@@ -121,12 +237,42 @@ fun MoreScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("Accounts & Vault", style = MaterialTheme.typography.headlineMedium)
-            Text(
-                "Offline on-device vault • Google sing-in available",
-                style = MaterialTheme.typography.bodySmall,
-                color = WealthTheme.colors.textSecondary
+          Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically
+) {
+    Column(modifier = Modifier.weight(1f)) {
+        Text(
+            "Accounts & Vault",
+            style = MaterialTheme.typography.headlineMedium
+        )
+        Text(
+            "Offline vault • Cloud Backup",
+            style = MaterialTheme.typography.bodySmall,
+            color = WealthTheme.colors.textSecondary
+        )
+    }
+
+    IconButton(
+        enabled = googleUser?.isAnonymous == false &&
+            !backupBusy && !authBusy,
+        onClick = {
+            showBackupDialog = true
+        }
+    ) {
+        if (backupBusy) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                strokeWidth = 2.dp
             )
+        } else {
+            Icon(
+                Icons.Rounded.CloudUpload,
+                contentDescription = "Cloud Backup"
+            )
+        }
+    }
+    }
         }
 
         item {
@@ -163,7 +309,7 @@ fun MoreScreen(
                             }
                         }
                     },
-                    enabled = !authBusy,
+                    enabled = !authBusy && !backupBusy,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -183,6 +329,49 @@ fun MoreScreen(
                 }
             }
         }  
+        item {
+    WealthCard {
+        Text(
+            "Cloud Backup Status",
+            style = MaterialTheme.typography.titleMedium
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        Text(
+            if (googleUser == null) {
+                "Sign in with Google to enable backup"
+            } else {
+                backupStatus
+            },
+            color = if (backupFailed) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            }
+        )
+
+        Spacer(Modifier.height(6.dp))
+
+        Text(
+            "Last Backup: " +
+                (lastBackup?.let {
+                    DateFormat.getDateTimeInstance()
+                        .format(Date(it))
+                } ?: "Not verified"),
+            style = MaterialTheme.typography.bodySmall
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        Text(
+            "ATTENTION: Cloud restore is not yet available. " +
+            "Do not uninstall the app or clear app data.",
+            color = WealthTheme.colors.warning,
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+}
         // Quick action to open Bank Statement Import
         item {
             WealthCard(
@@ -464,7 +653,7 @@ fun MoreScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Stored Locally on This Device", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Financial data is stored locally on this device. Internet access is used for Google sign-in. Cloud backup is not yet available.",
+                            "Financial data is stored locally. Manual cloud backup is available after account confirmation. Restore is not yet available."
                             style = MaterialTheme.typography.bodySmall,
                             color = WealthTheme.colors.textSecondary
                         )
