@@ -118,6 +118,23 @@ fun MoreScreen(
         mutableStateOf(false)
     }
 
+    var showHistoryDialog by remember(googleUser?.uid) {
+        mutableStateOf(false)
+    }
+
+    var backupHistory by remember(googleUser?.uid) {
+        mutableStateOf<List<CloudBackupRepository.BackupInfo>>(
+            emptyList()
+        )
+    }
+
+    var selectedBackup by remember(googleUser?.uid) {
+        mutableStateOf<CloudBackupRepository.BackupInfo?>(null)
+    }
+
+    var historyError by remember(googleUser?.uid) {
+        mutableStateOf<String?>(null)
+    }    
     LaunchedEffect(googleUser?.uid) {
         if (googleUser?.isAnonymous == false) {
             try {
@@ -151,7 +168,7 @@ fun MoreScreen(
                     "Confirm that this local vault belongs to you " +
                     "and upload its financial records to:\n\n" +
                     (selectedUser?.email ?: selectedUser?.uid.orEmpty()) +
-                    "\n\nRestore is not yet available. " +
+                   "\n\nPrevious backups can be viewed in Backup History. " +
                     "Do not uninstall the app."
                 )
             },
@@ -211,6 +228,168 @@ fun MoreScreen(
         )
     }
 
+       if (showHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!backupBusy) showHistoryDialog = false
+            },
+            title = {
+                Text("Backup History")
+            },
+            text = {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (backupBusy) {
+                        item {
+                            CircularProgressIndicator()
+                        }
+                    } else if (historyError != null) {
+                        item {
+                            Text(
+                                historyError.orEmpty(),
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    } else if (backupHistory.isEmpty()) {
+                        item {
+                            Text("No cloud backups found")
+                        }
+                    } else {
+                        items(backupHistory) { backup ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(8.dp)
+                            ) {
+                                Text(
+                                    DateFormat.getDateTimeInstance()
+                                        .format(Date(backup.createdAtMillis)),
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                Text(
+                                    "Accounts: " +
+                                        (backup.recordCounts["accounts"] ?: 0)
+                                )
+
+                                Text(
+                                    "Transactions: " +
+                                        (backup.recordCounts["transactions"] ?: 0)
+                                )
+
+                                Text(
+                                    "Total records: " +
+                                        backup.recordCounts.values.sum()
+                                )
+
+                                OutlinedButton(
+                                    enabled = !backupBusy && !authBusy,
+                                    onClick = {
+                                        selectedBackup = backup
+                                        showHistoryDialog = false
+                                    }
+                                ) {
+                                    Text("Select Backup")
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !backupBusy,
+                    onClick = {
+                        showHistoryDialog = false
+                    }
+                ) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    selectedBackup?.let { backup ->
+        val expectedUid = googleUser?.uid
+
+        AlertDialog(
+            onDismissRequest = {
+                selectedBackup = null
+            },
+            title = {
+                Text("Confirm Cloud Restore")
+            },
+            text = {
+                Text(
+                    "Restore backup from:\n" +
+                        DateFormat.getDateTimeInstance()
+                            .format(Date(backup.createdAtMillis)) +
+                        "\n\nGoogle Account: " +
+                        googleUser?.email.orEmpty() +
+                        "\n\nWARNING: This will replace your current " +
+                        "local financial records. This is not a merge. " +
+                        "Attachments will not be restored."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = expectedUid != null &&
+                        googleUser?.isAnonymous == false &&
+                        !backupBusy && !authBusy,
+                    onClick = {
+                        selectedBackup = null
+
+                        if (expectedUid != null) {
+                            backupBusy = true
+                            backupFailed = false
+
+                            scope.launch {
+                                try {
+                                    backupStatus = "Restoring backup..."
+
+                                    check(
+                                        auth.currentUser?.uid == expectedUid
+                                    )
+
+                                    backupRepository
+                                        .confirmVaultOwner(expectedUid)
+                                        .getOrThrow()
+
+                                    backupRepository
+                                        .restoreFromCloud(backup.backupId)
+                                        .getOrThrow()
+
+                                    backupStatus = "Restore Successful"
+
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    backupFailed = true
+                                    backupStatus =
+                                        "Restore Failed: " +
+                                        (e.localizedMessage ?: "Unknown error")
+                                } finally {
+                                    backupBusy = false
+                                }
+                            }
+                        }
+                    }
+                ) {
+                    Text("Confirm & Restore")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        selectedBackup = null
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    } 
     DisposableEffect(auth) {
         val listener = FirebaseAuth.AuthStateListener {
             googleUser = it.currentUser
@@ -366,12 +545,40 @@ fun MoreScreen(
 
         Spacer(Modifier.height(8.dp))
 
-        Text(
-            "ATTENTION: Cloud restore is not yet available. " +
-            "Do not uninstall the app or clear app data.",
-            color = WealthTheme.colors.warning,
-            style = MaterialTheme.typography.bodySmall
-        )
+        OutlinedButton(
+    enabled = googleUser?.isAnonymous == false &&
+        !backupBusy && !authBusy,
+    modifier = Modifier.fillMaxWidth(),
+    onClick = {
+        backupHistory = emptyList()
+        historyError = null
+        showHistoryDialog = true
+        backupBusy = true
+
+        scope.launch {
+            try {
+                backupHistory = backupRepository
+                    .getBackupHistory()
+                    .getOrThrow()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                historyError = e.localizedMessage
+                    ?: "Unable to load backup history"
+            } finally {
+                backupBusy = false
+            }
+        }
+    }
+) {
+    Text("View Backup History & Restore")
+}
+
+Text(
+    "Do not uninstall or clear app data until restore has been verified.",
+    color = WealthTheme.colors.warning,
+    style = MaterialTheme.typography.bodySmall
+)
     }
 }
         // Quick action to open Bank Statement Import
@@ -655,7 +862,7 @@ fun MoreScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Stored Locally on This Device", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Financial data is stored locally. Manual cloud backup is available after account confirmation. Restore is not yet available.",
+                            "Financial data is stored locally. Manual cloud backup is available after account confirmation. Previous backups can be restored from Backup History.",
                             style = MaterialTheme.typography.bodySmall,
                             color = WealthTheme.colors.textSecondary
                         )
