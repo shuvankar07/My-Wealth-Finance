@@ -365,11 +365,262 @@ class CloudBackupRepository(context: Context) {
         }
         
     suspend fun restoreFromCloud(): Result<Unit> =
-        Result.failure(
-            IllegalStateException(
-                "Restore disabled until migration and recovery tests pass"
-            )
-        )
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                try {
+                    val id = uid()
+                    verifyOwner(id)
+
+                    val latest = root(id).document("latest")
+                        .get(Source.SERVER).awaitResult()
+
+                    val backupId = latest.getString("backupId")
+                        ?: error("No cloud backup found")
+
+                    require(
+                        UUID.fromString(backupId).toString() == backupId
+                    ) { "Invalid backup ID" }
+
+                    val backup = root(id).document(backupId)
+                    val meta = backup.get(Source.SERVER).awaitResult()
+
+                    require(meta.getString("ownerUid") == id) {
+                        "Backup owner mismatch"
+                    }
+
+                    require(meta.getLong("schemaVersion") == 2L) {
+                        "Unsupported backup format"
+                    }
+
+                    val sql = db.openHelper.writableDatabase
+
+                    require(
+                        meta.getLong("databaseVersion") ==
+                            sql.version.toLong()
+                    ) { "Database version mismatch" }
+
+                    val count = meta.getLong("chunkCount")
+                        ?: error("Missing chunk count")
+
+                    require(count in 1L..100L) {
+                        "Invalid chunk count"
+                    }
+
+                    val encoded = StringBuilder()
+
+                    for (index in 0 until count.toInt()) {
+                        verifyOwner(id)
+
+                        val chunk = backup.collection("chunks")
+                            .document(index.toString())
+                            .get(Source.SERVER).awaitResult()
+                            .getString("data")
+                            ?: error("Missing backup chunk")
+
+                        require(chunk.length in 1..400000)
+                        encoded.append(chunk)
+                    }
+
+                    val bytes = Base64.decode(
+                        encoded.toString(),
+                        Base64.NO_WRAP
+                    )
+
+                    require(hash(bytes) == meta.getString("checksum")) {
+                        "Backup checksum mismatch"
+                    }
+
+                    val payload = JSONObject(
+                        String(bytes, Charsets.UTF_8)
+                    )
+
+                    require(payload.getString("ownerUid") == id)
+
+                    val data = payload.getJSONObject("tables")
+
+                    require(
+                        data.keys().asSequence().toSet() ==
+                            tables.toSet()
+                    ) { "Backup table mismatch" }
+
+                    for (table in tables) {
+                        val rows = data.getJSONArray(table)
+                        val ids = mutableSetOf<String>()
+
+                        for (i in 0 until rows.length()) {
+                            val row = rows.getJSONObject(i)
+
+                            require(
+                                row.getString("userId") ==
+                                    LOCAL_VAULT_USER_ID
+                            ) { "Invalid vault record" }
+
+                            val rowId = row.getString("id")
+
+                            require(
+                                rowId.isNotBlank() &&
+                                    ids.add(rowId)
+                            ) { "Invalid or duplicate record ID" }
+
+                            if (table == "user_profiles") {
+                                require(rowId == LOCAL_VAULT_USER_ID)
+                            }
+                        }
+                    }
+
+                    verifyOwner(id)
+                    currentCoroutineContext().ensureActive()
+
+                    db.runInTransaction {
+                        verifyOwner(id)
+
+                        val security = android.content.ContentValues()
+
+                        security.put("appLockEnabled", 0)
+                        security.put("biometricEnabled", 0)
+                        security.putNull("pinHash")
+                        security.putNull("pinSalt")
+
+                        sql.query(
+                            "SELECT appLockEnabled, biometricEnabled, " +
+                                "pinHash, pinSalt FROM user_profiles " +
+                                "WHERE id = ? AND userId = ?",
+                            arrayOf<Any>(
+                                LOCAL_VAULT_USER_ID,
+                                LOCAL_VAULT_USER_ID
+                            )
+                        ).use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                security.put(
+                                    "appLockEnabled",
+                                    cursor.getInt(0)
+                                )
+                                security.put(
+                                    "biometricEnabled",
+                                    cursor.getInt(1)
+                                )
+                                security.put(
+                                    "pinHash",
+                                    cursor.getString(2)
+                                )
+                                security.put(
+                                    "pinSalt",
+                                    cursor.getString(3)
+                                )
+                            }
+                        }
+
+                        for (table in tables.asReversed()) {
+                            sql.execSQL(
+                                "DELETE FROM `$table` WHERE userId = ?",
+                                arrayOf<Any>(LOCAL_VAULT_USER_ID)
+                            )
+                        }
+
+                        for (table in tables) {
+                            verifyOwner(id)
+
+                            val columns = mutableSetOf<String>()
+
+                            sql.query(
+                                "PRAGMA table_info(`$table`)"
+                            ).use { cursor ->
+                                val nameIndex =
+                                    cursor.getColumnIndexOrThrow("name")
+
+                                while (cursor.moveToNext()) {
+                                    columns.add(
+                                        cursor.getString(nameIndex)
+                                    )
+                                }
+                            }
+
+                            val rows = data.getJSONArray(table)
+
+                            for (i in 0 until rows.length()) {
+                                val row = rows.getJSONObject(i)
+
+                                require(
+                                    row.keys().asSequence().toSet() ==
+                                        columns
+                                ) { "Column mismatch in $table" }
+
+                                val values =
+                                    android.content.ContentValues()
+
+                                for (key in columns) {
+                                    when (val value = row.get(key)) {
+                                        JSONObject.NULL ->
+                                            values.putNull(key)
+
+                                        is String ->
+                                            values.put(key, value)
+
+                                        is Int ->
+                                            values.put(key, value)
+
+                                        is Long ->
+                                            values.put(key, value)
+
+                                        is Double ->
+                                            values.put(key, value)
+
+                                        is Boolean ->
+                                            values.put(
+                                                key,
+                                                if (value) 1 else 0
+                                            )
+
+                                        else ->
+                                            error("Unsupported value in $table")
+                                    }
+                                }
+
+                                if (table == "user_profiles") {
+                                    values.putAll(security)
+                                }
+
+                                if (
+                                    table == "counterparty_entries" ||
+                                    table == "settlements"
+                                ) {
+                                    values.putNull("receiptUri")
+                                }
+
+                                val inserted = sql.insert(
+                                    table,
+                                    android.database.sqlite.SQLiteDatabase
+                                        .CONFLICT_ABORT,
+                                    values
+                                )
+
+                                check(inserted != -1L) {
+                                    "Restore failed in $table"
+                                }
+                            }
+                        }
+
+                        sql.query(
+                            "PRAGMA foreign_key_check"
+                        ).use { cursor ->
+                            require(!cursor.moveToFirst()) {
+                                "Database relationship check failed"
+                            }
+                        }
+
+                        verifyOwner(id)
+                    }
+
+                    Result.success(Unit)
+
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+            }
+        }
+
 
     suspend fun hasCloudBackup(): Boolean =
         withContext(Dispatchers.IO) {
