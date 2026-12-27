@@ -1,3 +1,4 @@
+
 name: Build My Wealth APK
 
 on:
@@ -21,6 +22,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: true
 
       - name: Restore Signing Keystore
         env:
@@ -36,7 +39,13 @@ jobs:
           KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --stacktrace
+          ./gradlew clean assembleRelease \
+            --no-build-cache \
+            --no-configuration-cache \
+            --rerun-tasks \
+            -Pksp.incremental=false \
+            --stacktrace \
+            --info
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
