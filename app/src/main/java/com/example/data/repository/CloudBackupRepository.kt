@@ -264,6 +264,106 @@ class CloudBackupRepository(context: Context) {
             }
         }
 
+    
+    suspend fun verifyCloudBackup(): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                try {
+                    val id = uid()
+
+                    val latest = root(id).document("latest")
+                        .get(Source.SERVER).awaitResult()
+
+                    val backupId = latest.getString("backupId")
+                        ?: error("No cloud backup found")
+
+                    require(
+                        UUID.fromString(backupId).toString() == backupId
+                    ) { "Invalid backup ID" }
+
+                    val backup = root(id).document(backupId)
+                    val meta = backup.get(Source.SERVER)
+                        .awaitResult()
+
+                    require(meta.getString("ownerUid") == id) {
+                        "Backup owner mismatch"
+                    }
+
+                    require(meta.getLong("schemaVersion") == 2L) {
+                        "Unsupported backup format"
+                    }
+
+                    require(
+                        meta.getLong("databaseVersion") ==
+                            db.openHelper.readableDatabase.version.toLong()
+                    ) { "Database version mismatch" }
+
+                    val count = meta.getLong("chunkCount")
+                        ?: error("Missing chunk count")
+
+                    require(count in 1L..100L) {
+                        "Invalid chunk count"
+                    }
+
+                    val encoded = StringBuilder()
+
+                    for (index in 0 until count.toInt()) {
+                        require(uid() == id)
+
+                        val chunk = backup.collection("chunks")
+                            .document(index.toString())
+                            .get(Source.SERVER).awaitResult()
+                            .getString("data")
+                            ?: error("Missing backup chunk")
+
+                        require(chunk.length in 1..400000)
+                        encoded.append(chunk)
+                    }
+
+                    val bytes = Base64.decode(
+                        encoded.toString(), Base64.NO_WRAP
+                    )
+
+                    require(hash(bytes) == meta.getString("checksum")) {
+                        "Backup checksum mismatch"
+                    }
+
+                    val payload = JSONObject(
+                        String(bytes, Charsets.UTF_8)
+                    )
+
+                    require(payload.getString("ownerUid") == id)
+
+                    val data = payload.getJSONObject("tables")
+
+                    require(
+                        data.keys().asSequence().toSet() == tables.toSet()
+                    ) { "Backup table mismatch" }
+
+                    for (table in tables) {
+                        val rows = data.getJSONArray(table)
+
+                        for (i in 0 until rows.length()) {
+                            require(
+                                rows.getJSONObject(i)
+                                    .getString("userId") ==
+                                    LOCAL_VAULT_USER_ID
+                            ) { "Invalid vault record" }
+                        }
+                    }
+
+                    require(uid() == id)
+
+                    Result.success(Unit)
+
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+            }
+        }
+        
     suspend fun restoreFromCloud(): Result<Unit> =
         Result.failure(
             IllegalStateException(
