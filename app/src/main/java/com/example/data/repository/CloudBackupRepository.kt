@@ -364,18 +364,19 @@ class CloudBackupRepository(context: Context) {
             }
         }
         
-    suspend fun restoreFromCloud(): Result<Unit> =
+    suspend fun restoreFromCloud(selectedBackupId: String? = null): Result<Unit> =
         withContext(Dispatchers.IO) {
             lock.withLock {
                 try {
                     val id = uid()
                     verifyOwner(id)
 
-                    val latest = root(id).document("latest")
-                        .get(Source.SERVER).awaitResult()
-
-                    val backupId = latest.getString("backupId")
-                        ?: error("No cloud backup found")
+                    val backupId = selectedBackupId ?: (
+    root(id).document("latest")
+        .get(Source.SERVER).awaitResult()
+        .getString("backupId")
+        ?: error("No cloud backup found")
+)
 
                     require(
                         UUID.fromString(backupId).toString() == backupId
@@ -652,6 +653,120 @@ class CloudBackupRepository(context: Context) {
                     .get(Source.SERVER)
                     .awaitResult()
                     .getLong("createdAtMillis")
+            }
+        }
+    data class BackupInfo(
+        val backupId: String,
+        val createdAtMillis: Long,
+        val recordCounts: Map<String, Int>
+    )
+
+    suspend fun getBackupHistory(): Result<List<BackupInfo>> =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                try {
+                    val id = uid()
+                    val documents = root(id)
+                        .whereEqualTo("ownerUid", id)
+                        .get(Source.SERVER)
+                        .awaitResult()
+
+                    val history = mutableListOf<BackupInfo>()
+
+                    for (meta in documents.documents) {
+                        require(uid() == id)
+                        val backupId = meta.id
+
+                        require(
+                            UUID.fromString(backupId).toString() == backupId
+                        )
+
+                        require(meta.getString("ownerUid") == id)
+                        require(meta.getLong("schemaVersion") == 2L)
+
+                        val count = meta.getLong("chunkCount")
+                            ?: error("Missing chunk count")
+
+                        require(count in 1L..100L)
+
+                        val encoded = StringBuilder()
+
+                        for (index in 0 until count.toInt()) {
+                            require(uid() == id)
+
+                            val chunk = meta.reference
+                                .collection("chunks")
+                                .document(index.toString())
+                                .get(Source.SERVER)
+                                .awaitResult()
+                                .getString("data")
+                                ?: error("Missing backup chunk")
+
+                            require(chunk.length in 1..400000)
+                            encoded.append(chunk)
+                        }
+
+                        val bytes = Base64.decode(
+                            encoded.toString(),
+                            Base64.NO_WRAP
+                        )
+
+                        require(
+                            hash(bytes) == meta.getString("checksum")
+                        ) {
+                            "Backup checksum mismatch"
+                        }
+
+                        val payload = JSONObject(
+                            String(bytes, Charsets.UTF_8)
+                        )
+
+                        require(payload.getString("ownerUid") == id)
+
+                        val data = payload.getJSONObject("tables")
+
+                        require(
+                            data.keys().asSequence().toSet() ==
+                                tables.toSet()
+                        )
+
+                        val counts = tables.associateWith { table ->
+                            val rows = data.getJSONArray(table)
+
+                            for (i in 0 until rows.length()) {
+                                require(
+                                    rows.getJSONObject(i)
+                                        .getString("userId") ==
+                                        LOCAL_VAULT_USER_ID
+                                )
+                            }
+
+                            rows.length()
+                        }
+
+                        history.add(
+                            BackupInfo(
+                                backupId = backupId,
+                                createdAtMillis =
+                                    meta.getLong("createdAtMillis")
+                                        ?: error("Missing backup date"),
+                                recordCounts = counts
+                            )
+                        )
+                    }
+
+                    require(uid() == id)
+
+                    Result.success(
+                        history.sortedByDescending {
+                            it.createdAtMillis
+                        }
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
             }
         }
 }
