@@ -46,6 +46,7 @@ class WealthRepository(
     constructor(context: Context) : this(AppDatabase.getInstance(context))
 
     private fun newId(): String = UUID.randomUUID().toString()
+    fun goalRepository(userId: String = localUserId): GoalRepository = GoalRepository(db, userId)
 
     fun observeProfile(userId: String = localUserId): Flow<UserProfile?> = dao.observeProfile(userId)
     fun observeAccounts(userId: String = localUserId): Flow<List<Account>> = dao.observeAccounts(userId)
