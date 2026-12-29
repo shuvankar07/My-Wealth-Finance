@@ -31,6 +31,8 @@ import com.example.data.model.TransactionRecord
 import com.example.data.model.TxnType
 import com.example.data.model.UserProfile
 import com.example.data.repository.WealthRepository
+import com.example.data.repository.GoalRepository
+import com.example.data.model.FinancialGoal
 import com.example.domain.CategorizationTier
 import com.example.domain.StagingAction
 import com.example.domain.StagingRow
@@ -91,7 +93,8 @@ data class WealthUiSnapshot(
     val importBatches: List<ImportBatch> = emptyList(),
     val counterpartyEntries: List<CounterpartyEntry> = emptyList(),
     val settlements: List<Settlement> = emptyList(),
-    val selectedMonth: String = DateHelper.currentMonthKey()
+    val selectedMonth: String = DateHelper.currentMonthKey(),
+    val goals: List<FinancialGoal> = emptyList()
 ) {
     val receivePaySummary: ReceivePaySummary
         get() = ReceivePayCalculator.summarize(counterpartyEntries, DateHelper.todayIso())
@@ -109,7 +112,8 @@ data class WealthUiSnapshot(
         get() = holdings.sumOf { it.currentValuePaise }
 
     val netWorthPaise: Long
-        get() = liquidCashPaise + investmentsValuePaise - liabilitiesPaise
+        get() = liquidCashPaise + investmentsValuePaise - liabilitiesPaise +
+    goals.filter { it.includeInNetWorth }.sumOf { it.savedAmountPaise }
 
     val monthTransactions: List<TransactionRecord>
         get() = transactions
@@ -165,9 +169,10 @@ data class WealthUiSnapshot(
 
 private const val TAG = "WealthVM"
 private const val STOP_TIMEOUT_MS = 5000L
-
+private val goalRepository: GoalRepository = repository.goalRepository(),
 class WealthViewModel(
     private val repository: WealthRepository,
+    
     private val currentUserId: String = LOCAL_VAULT_USER_ID,
     private val userDisplayName: String = "My Wealth Vault",
     private val userEmail: String = ""
@@ -237,8 +242,9 @@ class WealthViewModel(
         coreStreams,
         secondaryStreams,
         _selectedMonth,
-        _streamError
-    ) { core, sec, month, err ->
+        _streamError,
+        goalRepository.observeGoals()
+    ) { core, sec, month, err, goals ->
         if (!lockEvaluatedOnce && core.profile != null) {
             lockEvaluatedOnce = true
             if (core.profile.appLockEnabled && !core.profile.pinHash.isNullOrBlank()) {
@@ -266,7 +272,8 @@ class WealthViewModel(
             settlements = sec.settlements.sortedWith(
                 compareByDescending<Settlement> { it.paymentDate }.thenByDescending { it.id }
             ),
-            selectedMonth = month
+            selectedMonth = month,
+            goals = goals
         )
     }.stateIn(
         scope = viewModelScope,
@@ -285,6 +292,102 @@ class WealthViewModel(
         _snackbarEvents.tryEmit(msg)
     }
 
+    fun createGoal(
+    name: String,
+    targetAmountPaise: Long,
+    targetDateMillis: Long? = null,
+    includeInNetWorth: Boolean = true,
+    reminderEnabled: Boolean = false
+) {
+    viewModelScope.launch {
+        goalRepository.createGoal(
+            name,
+            targetAmountPaise,
+            targetDateMillis,
+            includeInNetWorth,
+            reminderEnabled
+        ).onSuccess {
+            emitMsg("Goal created successfully.")
+        }.onFailure {
+            emitMsg(it.message ?: "Failed to create goal.")
+        }
+    }
+}
+
+fun updateGoal(
+    goalId: String,
+    name: String,
+    targetAmountPaise: Long,
+    targetDateMillis: Long? = null,
+    includeInNetWorth: Boolean = true,
+    reminderEnabled: Boolean = false
+) {
+    viewModelScope.launch {
+        goalRepository.updateGoal(
+            goalId,
+            name,
+            targetAmountPaise,
+            targetDateMillis,
+            includeInNetWorth,
+            reminderEnabled
+        ).onSuccess {
+            emitMsg("Goal updated successfully.")
+        }.onFailure {
+            emitMsg(it.message ?: "Failed to update goal.")
+        }
+    }
+}
+
+fun deleteGoal(goalId: String) {
+    viewModelScope.launch {
+        goalRepository.deleteGoal(goalId)
+            .onSuccess {
+                emitMsg("Goal deleted successfully.")
+            }.onFailure {
+                emitMsg(it.message ?: "Failed to delete goal.")
+            }
+    }
+}
+
+fun depositToGoal(
+    goalId: String,
+    accountId: String,
+    amountPaise: Long,
+    note: String = ""
+) {
+    viewModelScope.launch {
+        goalRepository.deposit(
+            goalId,
+            accountId,
+            amountPaise,
+            note
+        ).onSuccess {
+            emitMsg("Deposit successful.")
+        }.onFailure {
+            emitMsg(it.message ?: "Deposit failed.")
+        }
+    }
+}
+
+fun withdrawFromGoal(
+    goalId: String,
+    accountId: String,
+    amountPaise: Long,
+    note: String = ""
+) {
+    viewModelScope.launch {
+        goalRepository.withdraw(
+            goalId,
+            accountId,
+            amountPaise,
+            note
+        ).onSuccess {
+            emitMsg("Withdrawal successful.")
+        }.onFailure {
+            emitMsg(it.message ?: "Withdrawal failed.")
+        }
+    }
+}
     fun selectMonth(monthKey: String) {
         _selectedMonth.value = monthKey
     }
