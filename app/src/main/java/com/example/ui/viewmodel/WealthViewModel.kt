@@ -169,10 +169,9 @@ data class WealthUiSnapshot(
 
 private const val TAG = "WealthVM"
 private const val STOP_TIMEOUT_MS = 5000L
-private val goalRepository: GoalRepository = repository.goalRepository(),
 class WealthViewModel(
     private val repository: WealthRepository,
-    
+    private val goalRepository: GoalRepository = repository.goalRepository(),
     private val currentUserId: String = LOCAL_VAULT_USER_ID,
     private val userDisplayName: String = "My Wealth Vault",
     private val userEmail: String = ""
