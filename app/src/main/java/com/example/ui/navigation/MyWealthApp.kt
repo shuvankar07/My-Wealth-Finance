@@ -78,6 +78,7 @@ import com.example.ui.components.TransactionFormDialog
 import com.example.ui.components.TransferFormDialog
 import com.example.ui.screens.BudgetsScreen
 import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.GoalsScreen
 import com.example.ui.screens.ImportScreen
 import com.example.ui.screens.LedgerScreen
 import com.example.ui.screens.MoreScreen
@@ -98,6 +99,7 @@ object WealthRoutes {
     const val IMPORT = "import"
     const val RECEIVE_PAY = "receive_pay"
     const val PHASE5_HUB = "commitments"
+    const val GOALS = "goals"
 }
 
 private data class NavTab(
@@ -423,9 +425,16 @@ private fun OfflineWealthShell() {
                                         onLockNow = vm::lockNow,
                                         onLoadSampleWorkspace = vm::loadSampleWorkspace,
                                         phase5State = phase5State,
-                                        onOpenPhase5 = { navController.navigate(WealthRoutes.PHASE5_HUB) }
+                                        onOpenPhase5 = { navController.navigate(WealthRoutes.PHASE5_HUB) },
+                                        onOpenGoals = {
+                                        navController.navigate(WealthRoutes.GOALS)
+                                       }
                                     )
                                 }
+                                composable(WealthRoutes.GOALS) {
+                                GoalsScreen( snapshot = snapshot,vm = vm,onBack = {
+                                navController.popBackStack()}
+                                   )}
                                 composable(WealthRoutes.IMPORT) {
                                     ImportScreen(
                                         snapshot = snapshot,
