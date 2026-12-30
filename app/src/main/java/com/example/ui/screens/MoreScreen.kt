@@ -92,7 +92,10 @@ fun MoreScreen(
     onLockNow: () -> Unit,
     onLoadSampleWorkspace: () -> Unit,
     phase5State: Phase5UiSnapshot = Phase5UiSnapshot(),
-    onOpenPhase5: () -> Unit = {}
+    onOpenPhase5: () -> Unit = {},
+    onOpenGoals: () -> Unit = {}
+    
+    
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -672,6 +675,38 @@ Text(
             }
         }
 
+                // Financial Goals
+        item {
+            WealthCard(
+                modifier = Modifier
+                    .clickable(onClick = onOpenGoals)
+                    .testTag("more_open_goals_card"),
+                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            "Financial Goals",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            "Savings targets, progress & future planning",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = WealthTheme.colors.textSecondary
+                        )
+                    }
+                }
+            }
+        }
         // Accounts section
         item { SectionHeader("Accounts & Liabilities", "Add", onAddAccount) }
         if (snapshot.accounts.isEmpty()) {
